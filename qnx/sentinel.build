@@ -1,0 +1,198 @@
+# sentinel.build — mkifs build file for Sentinel for QNX (x86_64, QEMU TCG)
+#
+# Build:  source ~/qnx800/qnxsdp-env.sh
+#         cd ~/workspace/qnx-hackathon/sentinel-qnx/qnx
+#         mkifs -v sentinel.build sentinel.ifs
+# Boot:   qemu-system-x86_64 -cpu max -m 512 -smp 1 -kernel sentinel.ifs \
+#           -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+#           -display none -vga std \
+#           -monitor unix:qemu-mon.sock,server,nowait \
+#           -serial unix:qemu-ser.sock,server,nowait
+# Console: serial (devc-ser8250 115200, QEMU serial socket).
+# Host companion on the VM listens on TCP 8765; guest reaches it at 10.0.2.2.
+#
+# QNX 8.0 notes (verified against the SDP docs + mkqnximage reference):
+# - multiboot layout is required for QEMU -kernel; the multiboot stub
+#   needs a CPU with XSAVE -> boot with -cpu max (default qemu64 hangs).
+# - networking is io-sock (TCP/IP built in, no -ptcpip): -m phy -m pci -d vtnet_pci
+# - pci-server needs --config with PCI_HW_MODULE or it exits 164
+#   (420 PCI_ERR_NO_MODULE); the HW module is dlopen'd by BARE NAME, so
+#   /lib/dll/pci MUST be on LD_LIBRARY_PATH (procnto line below) — that
+#   was the whole 420 story: config, buscfg, slog and IRQ table were all
+#   fine, the loader simply could not find pci_hw-Intel_x86.so.
+# - io-sock needs /dev/random (random service) first.
+# - libc is libc.so.6; linker is ldqnx-64.so.2; core utils come from toybox.
+
+[image=0x100000]
+[virtual=x86_64,multiboot] .bootstrap = {
+    startup-x86 -D8250..115200 -zz -v
+    PATH=/proc/boot:/bin:/usr/bin LD_LIBRARY_PATH=/proc/boot:/lib:/usr/lib:/lib/dll:/lib/dll/pci procnto-smp-instr -v
+}
+
+[+script] .script = {
+    devc-ser8250 -e -F -S -b115200 0x3f8,4 &
+    reopen /dev/ser1
+    display_msg "Sentinel for QNX — booting (x86_64 QEMU, TCG)"
+
+    slogger2 &
+    pipe &
+    random &
+    waitfor /dev/random 10
+
+    # PCI: config file is mandatory (else pci-server exits 164)
+    # Delta vs mkqnximage reference (QNX SDP 8.0, qemu x86_64):
+    # - PCI_SLOG_MODULE / PCI_DEBUG_MODULE must be set on the COMMAND LINE
+    #   before pci-server starts (per SDP pci-server envars doc), not only
+    #   in the config [envars] section.
+    # - PCI_HW_CONFIG_FILE points at the QEMU interrupt-routing table.
+    # - DO_BUS_CONFIG=no: the reference loads no buscfg module at all.
+    PCI_BKWD_COMPAT_MODULE=/lib/dll/pci/pci_bkwd_compat.so \
+    PCI_SLOG_MODULE=pci_slog2.so \
+    PCI_DEBUG_MODULE=pci_debug2.so \
+    PCI_CAP_MODULE_DIR=/lib/dll/pci \
+    pci-server --aspace-enable --config=/proc/boot/pci_server.cfg &
+    waitfor /dev/pci/server_id_1 10
+
+    devc-pty &
+
+    # network: QEMU user-net via virtio-net, static address, host gw 10.0.2.2
+    io-sock -m phy -m pci -d vtnet_pci &
+    waitfor /dev/socket 10
+    ifconfig vtnet0 10.0.2.15 netmask 255.255.255.0 up
+    route add default 10.0.2.2
+
+    SENTINEL_HOST=10.0.2.2 sentinel &
+    waitfor /dev/sentinel 10
+    display_msg "sentinel up — /dev/sentinel readable"
+
+    # demo processes
+    demo-worker &
+    demo-crasher &
+
+    display_msg "type 'sentinel-client status' — shell on serial console"
+    sh &
+}
+
+# pci-server runtime config (inline file -> /proc/boot/pci_server.cfg)
+# Aligned to the mkqnximage qemu reference: DO_BUS_CONFIG=no (reference
+# loads no buscfg module), PCI_HW_CONFIG_FILE carries the QEMU IRQ table.
+[perms=0444] pci_server.cfg = {
+[buscfg]
+DO_BUS_CONFIG=no
+
+[envars]
+PCI_DEBUG_MODULE=pci_debug2.so
+PCI_HW_MODULE=pci_hw-Intel_x86.so
+PCI_HW_CONFIG_FILE=/proc/boot/pci_hw.cfg
+}
+
+# QEMU interrupt routing table, verbatim from the mkqnximage qemu reference
+[perms=0444] pci_hw.cfg = {
+[interrupts]
+B0:D17:F0    A    18
+B0:D17:F0    B    19
+B0:D17:F0    C    16
+B0:D17:F0    D    17
+B3:D0:F0     A    18
+B3:D0:F0     B    19
+B3:D0:F0     C    16
+B3:D0:F0     D    17
+}
+
+# --- boot binaries ---
+[search=/home/hatch/qnx800/target/qnx/x86_64/sbin]
+devc-ser8250
+devc-pty
+pci-server
+io-sock
+ifconfig
+route
+ping
+pipe
+
+[search=/home/hatch/qnx800/target/qnx/x86_64/usr/sbin]
+random
+
+[search=/home/hatch/qnx800/target/qnx/x86_64/bin]
+sh
+waitfor
+pidin
+slogger2
+slog2info
+
+# toybox core utilities (ls, cat, cp, sleep, grep, echo, ...)
+[search=/home/hatch/qnx800/target/qnx/x86_64/usr/bin]
+toybox
+[type=link] ls=toybox
+[type=link] cat=toybox
+[type=link] cp=toybox
+[type=link] sleep=toybox
+[type=link] grep=toybox
+[type=link] echo=toybox
+[type=link] rm=toybox
+[type=link] chmod=toybox
+[type=link] dd=toybox
+
+# --- sentinel (built locally) ---
+[search=./bin]
+sentinel
+sentinel-client
+demo-worker
+demo-crasher
+
+# --- shared libraries (into /proc/boot; loader path covers it) ---
+[search=/home/hatch/qnx800/target/qnx/x86_64/lib]
+libc.so.6
+libm.so.3
+libsocket.so.4
+libgcc_s.so.1
+libsecpol.so.1
+libslog2.so.1
+libslog2parse.so.1
+libpci.so.3.0
+libpci_hw_common.so.3.0
+libjail.so.1
+libqh.so.1
+libfsnotify.so.1
+
+[search=/home/hatch/qnx800/target/qnx/x86_64/usr/lib]
+libz.so.2
+libexpat.so.2
+libqcrypto.so.1.0
+
+# --- dynamic linker at its INTERP path ---
+[type=link] /usr/lib/ldqnx-64.so.2=/proc/boot/ldqnx-64.so.2
+[search=/home/hatch/qnx800/target/qnx/x86_64/usr/lib]
+ldqnx-64.so.2
+
+# --- network drivers (io-sock loads them from /lib/dll) ---
+[search=/home/hatch/qnx800/target/qnx/x86_64/lib/dll]
+/lib/dll/devs-vtnet_pci.so = devs-vtnet_pci.so
+/lib/dll/mods-pci.so = mods-pci.so
+/lib/dll/mods-phy.so = mods-phy.so
+# pci-server modules (buscfg-generic + hw module + helpers)
+# whole directory: small (9.6 MB) and avoids missing-module failures
+/lib/dll/pci = /home/hatch/qnx800/target/qnx/x86_64/lib/dll/pci
+
+# --- demo config watched by the integrity monitor ---
+/etc/sentinel.conf = /home/hatch/workspace/qnx-hackathon/sentinel-qnx/qnx/sentinel.conf
+
+# --- qcrypto config (random service needs this; without it random exits
+# and io-sock cannot open /dev/random) + openssl plugin + libcrypto ---
+/etc/qcrypto.conf = {
+openssl-3 tags=*
+}
+[search=/home/hatch/qnx800/target/qnx/x86_64/lib/dll]
+/lib/dll/qcrypto-openssl-3.so = qcrypto-openssl-3.so
+[search=/home/hatch/qnx800/target/qnx/x86_64/usr/lib]
+libcrypto.so.3
+
+# --- diagnostics for the pci-server exit-164 investigation ---
+[search=/home/hatch/qnx800/target/qnx/x86_64/usr/sbin]
+pci-tool
+[search=/home/hatch/qnx800/target/qnx/x86_64/sbin]
+sysctl
+[search=/home/hatch/qnx800/target/qnx/x86_64/usr/bin]
+ldd
+[search=/home/hatch/qnx800/target/qnx/x86_64/bin]
+on

@@ -53,12 +53,16 @@ sentinel-qnx/
     demo-crasher.c     demo process that stops pulsing (triggers alert)
     sentinel.conf      watched-file list for the integrity monitor
     sentinel.build     mkifs build file (the frozen D6 image definition)
-    sentinel.ifs       frozen bootable QEMU image (22.8 MB, sha256 in FREEZE note)
-    bin/               cross-built QNX binaries (sentinel, clients, demos)
-  codelab/             tutorial (added during D7)
+    sentinel.ifs       frozen bootable QEMU image (22.8 MB, sha256
+                       d1dddd97fd2befe4ccf473b4e27cfef37dc919403ef5bb051f0e13f812b148f4)
+    bin/               cross-built QNX binaries (4 binaries; build artifacts,
+                       rebuilt from source with `qcc`)
+  codelab/             tutorial "Build your first QNX resource manager in an
+                       afternoon" (README.md — written during D7; build
+                       commands re-verified by clean rebuild 3 Dec)
 ```
 
-## Status (3 Dec 2026, 13:50 WIB — D1–D5 verified live, D6 frozen)
+## Status (3 Dec 2026, 15:30 WIB — D1–D7 selesai, repo hidup)
 
 - Gate re-verified fresh 3 Dec: rules, prizes ($50,000), deadline
   **15 Dec 2026 14:00 ET = 16 Dec 2026 02:00 WIB**, QEMU allowed, Indonesia
@@ -73,13 +77,14 @@ sentinel-qnx/
   `d1dddd97fd2befe4ccf473b4e27cfef37dc919403ef5bb051f0e13f812b148f4`
   (the image the live guest is booted from). Build intermediates archived
   to `../archive-d6/`.
-- **Repo publik tertahan identitas GitHub:** akun GitHub yang terhubung ke
-  Muse saat ini hanya FindPump (identitas lama); repo wajib terbit atas nama
-  @xthethemit (akun GitHub xthethemit sudah ada). Menunggu imam menautkan
-  akun GitHub @xthethemit — sesudah itu repo didorong + submisi Devpost
-  (akun Devpost @xthethemit juga belum dibuat).
-- Build window: video demo <3 min + codelab (D7) berjalan; submisi final
-  sebelum 16 Des 02:00 WIB. Detail per langkah: `../CHECKPOINT-2026-12-03.md`.
+- **Repo publik:** https://github.com/xthethemit/sentinel-qnx — didorong
+  3 Des 2026 (akun GitHub @xthethemit tertaut ke Muse). Image IFS beku
+  (22,8 MB) ada di repo; binari cross-build (4) ada di `qnx/bin/`.
+- **D7 selesai:** video demo 150 dtk terverifikasi (6 frame dibaca, 7 adegan
+  benar) + codelab "Build your first QNX resource manager in an afternoon"
+  di `codelab/README.md` (perintah build diverifikasi ulang dari nol).
+- Submisi final sebelum 16 Des 02:00 WIB. Detail per langkah:
+  `../CHECKPOINT-2026-12-03.md`.
 
 ## Demo script (video < 3 min, all inside QEMU)
 
